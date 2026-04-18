@@ -274,5 +274,3 @@ python3 time_based_sqli_poc.py
 ```
 
 ---
-
-*Dikembangkan sebagai bagian dari Portofolio Riset Keamanan MSIB Batch 11.*
