@@ -1,121 +1,127 @@
 <?php
 /**
  * =============================================================================
- *  SQLi Mitigation Example — Vulnerable vs. Secure Implementation
- *  Repository : sqli-research
- *  Language   : PHP 8.x with PDO (PHP Data Objects)
+ *  Contoh Mitigasi SQLi — Implementasi Rentan vs. Aman
+ *  Repositori : sqli-research
+ *  Bahasa     : PHP 8.x dengan PDO (PHP Data Objects)
  * =============================================================================
  *
- *  This file demonstrates WHY SQL Injection exists and HOW Prepared Statements
- *  eliminate it at a structural level, not just by escaping characters.
+ *  File ini mendemonstrasikan MENGAPA SQL Injection terjadi dan BAGAIMANA
+ *  Prepared Statements mengeliminasinya di level struktural, bukan sekadar
+ *  dengan melakukan escaping karakter.
  *
- *  The industry-standard fix is Parameterized Queries (Prepared Statements)
- *  via PDO or MySQLi. This separates the QUERY STRUCTURE from USER DATA so
- *  the database engine never interprets input as SQL syntax.
+ *  Perbaikan standar industri adalah Parameterized Queries (Prepared Statements)
+ *  via PDO atau MySQLi. Ini memisahkan STRUKTUR KUERI dari DATA PENGGUNA
+ *  sehingga engine database tidak pernah menginterpretasikan input sebagai
+ *  sintaks SQL.
  * =============================================================================
  */
 
 
 // =============================================================================
-//  ❌  PART 1 — VULNERABLE CODE  (String Concatenation Anti-Pattern)
+//  ❌  BAGIAN 1 — KODE RENTAN  (Anti-Pola String Concatenation)
 // =============================================================================
 //
-//  The developer trusts raw user input and builds the SQL string dynamically.
-//  An attacker controlling $username can terminate the intended query and
-//  append arbitrary SQL — including the SLEEP-based payload in our PoC.
+//  Developer mempercayai input pengguna mentah dan membangun string SQL secara
+//  dinamis. Penyerang yang mengendalikan $username dapat mengakhiri kueri yang
+//  dimaksud dan menambahkan SQL sembarang — termasuk payload berbasis SLEEP
+//  yang ada dalam PoC kita.
 //
-//  Example malicious input:
+//  Contoh input berbahaya:
 //    username = admin') AND IF(1=1, SLEEP(3), 0) #
 //
-//  Resulting query sent to MySQL:
+//  Kueri yang dikirim ke MySQL:
 //    SELECT * FROM users WHERE username=('admin') AND IF(1=1,SLEEP(3),0) #')
-//                                        ↑ attacker fully controls this region
+//                                        ↑ penyerang sepenuhnya menguasai wilayah ini
 // =============================================================================
 
 function vulnerable_login(mysqli $conn, string $username, string $password): bool
 {
-    // ⚠️  VULNERABLE: $username is interpolated directly — never do this.
+    // ⚠️  RENTAN: $username diinterpolasi langsung — jangan pernah lakukan ini.
     $query = "SELECT * FROM users WHERE username=('" . $username . "') AND password='" . $password . "'";
 
     $result = $conn->query($query);
 
-    // Any row returned → login "succeeds" (trivially bypassable too)
+    // Baris apapun yang dikembalikan → login "berhasil" (juga mudah dilewati)
     return $result && $result->num_rows > 0;
 }
 
 
 // =============================================================================
-//  ✅  PART 2 — SECURE CODE  (PDO Prepared Statements)
+//  ✅  BAGIAN 2 — KODE AMAN  (PDO Prepared Statements)
 // =============================================================================
 //
-//  HOW PDO NEUTRALIZES SQLi — step by step:
+//  BAGAIMANA PDO MENETRALISIR SQLi — langkah demi langkah:
 //
-//  1. QUERY STRUCTURE IS SENT FIRST
+//  1. STRUKTUR KUERI DIKIRIM TERLEBIH DAHULU
 //     $pdo->prepare("... WHERE username = :username AND password = :password")
-//     The database compiles and locks the query template. At this point, the
-//     database already knows exactly where identifiers, operators, and literals
-//     are — before it has seen any user data at all.
+//     Database mengompilasi dan mengunci template kueri. Pada titik ini,
+//     database sudah mengetahui dengan tepat di mana identifier, operator,
+//     dan literal berada — sebelum melihat data pengguna sama sekali.
 //
-//  2. DATA IS SENT SEPARATELY AS TYPED VALUES
+//  2. DATA DIKIRIM SECARA TERPISAH SEBAGAI NILAI BERTIPE
 //     $stmt->bindParam(':username', $username, PDO::PARAM_STR)
-//     The value arrives as a raw string scalar — the database engine treats it
-//     as a DATA VALUE, never as SQL syntax. There is no parsing step where
-//     injection characters like ', --, ) or SLEEP() gain meaning.
+//     Nilai tiba sebagai scalar string mentah — engine database memperlakukannya
+//     sebagai DATA VALUE, bukan sebagai sintaks SQL. Tidak ada langkah parsing
+//     di mana karakter injeksi seperti ', --, ) atau SLEEP() memperoleh makna.
 //
-//  3. WHY ESCAPING ALONE IS INSUFFICIENT
-//     Functions like mysqli_real_escape_string() escape known dangerous chars,
-//     but they are encoding-dependent and can be bypassed under non-standard
-//     character sets (e.g., GBK multibyte attacks). Prepared statements are
-//     immune because the separation is architectural, not lexical.
+//  3. MENGAPA ESCAPING SAJA TIDAK CUKUP
+//     Fungsi seperti mysqli_real_escape_string() hanya melakukan escape pada
+//     karakter berbahaya yang diketahui, tetapi bergantung pada encoding dan
+//     dapat dilewati pada character set non-standar (mis. serangan multibyte GBK).
+//     Prepared statements kebal karena pemisahannya bersifat arsitektural,
+//     bukan leksikal.
 //
-//  4. SECONDARY BENEFIT — PERFORMANCE
-//     Repeated calls reuse the compiled query plan, reducing DB overhead.
+//  4. MANFAAT SEKUNDER — PERFORMA
+//     Pemanggilan berulang menggunakan kembali rencana kueri yang telah
+//     dikompilasi, mengurangi overhead pada database.
 // =============================================================================
 
 function secure_login(PDO $pdo, string $username, string $password): bool
 {
-    // The query template uses named placeholders (:username, :password).
-    // No user data appears here — just structural SQL with placeholder markers.
+    // Template kueri menggunakan placeholder bernama (:username, :password).
+    // Tidak ada data pengguna di sini — hanya SQL struktural dengan marker placeholder.
     $sql = "SELECT id FROM users WHERE username = :username AND password = :password";
 
-    // prepare() sends the template to the DB engine for compilation.
-    // From this moment, the query structure is immutable.
+    // prepare() mengirimkan template ke engine DB untuk dikompilasi.
+    // Sejak saat ini, struktur kueri bersifat immutable (tidak dapat diubah).
     $stmt = $pdo->prepare($sql);
 
-    // bindParam() associates a PHP variable with a placeholder AND declares
-    // its expected type (PARAM_STR). The DB treats it as a string literal,
-    // never as SQL syntax — regardless of what characters it contains.
+    // bindParam() mengasosiasikan variabel PHP dengan placeholder DAN mendeklarasikan
+    // tipe yang diharapkan (PARAM_STR). DB memperlakukannya sebagai string literal,
+    // bukan sebagai sintaks SQL — terlepas dari karakter apa yang dikandungnya.
     $stmt->bindParam(':username', $username, PDO::PARAM_STR);
     $stmt->bindParam(':password', $password, PDO::PARAM_STR);
 
-    // execute() sends only the DATA values to the pre-compiled query.
-    // Even if $username = "admin') AND SLEEP(3) #", the DB engine sees:
+    // execute() hanya mengirimkan nilai DATA ke kueri yang telah dikompilasi.
+    // Bahkan jika $username = "admin') AND SLEEP(3) #", engine DB melihat:
     //   WHERE username = <string: "admin') AND SLEEP(3) #">
-    //                              ↑ treated as plain text, not parsed as SQL
+    //                              ↑ diperlakukan sebagai teks biasa, bukan diurai sebagai SQL
     $stmt->execute();
 
-    // fetchColumn() returns the first column of the first row, or false.
+    // fetchColumn() mengembalikan kolom pertama dari baris pertama, atau false.
     return (bool) $stmt->fetchColumn();
 }
 
 
 // =============================================================================
-//  PDO CONNECTION BOOTSTRAP  (secure configuration reference)
+//  BOOTSTRAP KONEKSI PDO  (referensi konfigurasi aman)
 // =============================================================================
 
 function create_pdo_connection(): PDO
 {
     $dsn     = 'mysql:host=127.0.0.1;dbname=app_db;charset=utf8mb4';
     $db_user = 'app_user';
-    $db_pass = getenv('DB_PASSWORD'); // Never hardcode credentials
+    $db_pass = getenv('DB_PASSWORD'); // Jangan pernah hardcode kredensial
 
     $options = [
-        // Throw exceptions on DB errors instead of silent failures
+        // Lempar exception saat terjadi error DB, bukan kegagalan diam-diam
         PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        // Return rows as associative arrays by default
+        // Kembalikan baris sebagai associative array secara default
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        // Disable emulated prepares — use real DB-level prepared statements
-        // This is critical: emulated prepares still concatenate internally.
+        // Nonaktifkan emulated prepares — gunakan prepared statements
+        // di level DB yang sesungguhnya.
+        // Ini krusial: emulated prepares masih melakukan concatenation secara internal.
         PDO::ATTR_EMULATE_PREPARES   => false,
     ];
 
